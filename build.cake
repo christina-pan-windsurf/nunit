@@ -64,8 +64,11 @@ var ZIP_PACKAGE = PACKAGE_DIR + "NUnit.Framework-" + packageVersion + ".zip";
 var LibraryFrameworks = XmlPeek(DIRECTORY_BUILD_PROPS, "/Project/PropertyGroup/NUnitLibraryFrameworks").Split(';');
 var RuntimeFrameworks = XmlPeek(DIRECTORY_BUILD_PROPS, "/Project/PropertyGroup/NUnitRuntimeFrameworks").Split(';');
 
-var NetCoreTestRuntimes = RuntimeFrameworks.Where(s => !s.StartsWith("net4")).ToArray();
-var NetFrameworkTestRuntime = RuntimeFrameworks.Except(NetCoreTestRuntimes).Single();
+// Separate frameworks into categories for testing
+var NetFrameworkTestRuntime = RuntimeFrameworks.Where(s => s.StartsWith("net4")).Single();
+var LegacyNetCoreRuntimes = RuntimeFrameworks.Where(s => s.StartsWith("net6.")).ToArray();
+var ModernNetCoreRuntimes = RuntimeFrameworks.Where(s => !s.StartsWith("net4") && !s.StartsWith("net6.")).ToArray();
+var AllNetCoreRuntimes = RuntimeFrameworks.Where(s => !s.StartsWith("net4")).ToArray();
 
 ///////////////////////////////////////////////////////////////////////////////
 // SETUP / TEARDOWN
@@ -180,13 +183,23 @@ Task("TestNetFramework")
         PublishTestResults(runtime);
     });
 
+// Task for testing all .NET Core versions (6.0+)
 var testCore = Task("TestNetCore")
-    .Description("Tests the .NET (6.0+) version of the framework");
+    .Description("Tests all .NET (6.0+) versions of the framework");
 
-foreach (var runtime in NetCoreTestRuntimes)
+// Task specifically for .NET 6.0 (legacy/transitional)
+var testLegacyNetCore = Task("TestLegacyNetCore")
+    .Description("Tests the legacy .NET 6.0 version of the framework (transitional)");
+
+// Task for modern .NET versions (8.0+)
+var testModernNetCore = Task("TestModernNetCore")
+    .Description("Tests modern .NET (8.0+) versions of the framework");
+
+// Create tasks for all .NET Core runtimes
+foreach (var runtime in AllNetCoreRuntimes)
 {
     var task = Task("TestNetCore on " + runtime)
-        .Description("Tests the .NET (6.0+) version of the framework on " + runtime)
+        .Description("Tests the .NET version of the framework on " + runtime)
         .WithCriteria(IsRunningOnWindows() || !runtime.EndsWith("windows"))
         .IsDependentOn("Build")
         .OnError(exception => { ErrorDetail.Add(exception.Message); })
@@ -204,7 +217,17 @@ foreach (var runtime in NetCoreTestRuntimes)
             PublishTestResults(runtime);
         });
 
+    // Add task to the appropriate parent tasks
     testCore.IsDependentOn(task);
+    
+    if (runtime.StartsWith("net6."))
+    {
+        testLegacyNetCore.IsDependentOn(task);
+    }
+    else if (!runtime.StartsWith("net4"))
+    {
+        testModernNetCore.IsDependentOn(task);
+    }
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -548,6 +571,12 @@ Task("Test")
     .IsDependentOn("Build")
     .IsDependentOn("TestNetFramework")
     .IsDependentOn("TestNetCore");
+
+Task("TestWithoutNet6")
+    .Description("Builds and tests all versions of the framework except .NET 6.0 (for transition planning)")
+    .IsDependentOn("Build")
+    .IsDependentOn("TestNetFramework")
+    .IsDependentOn("TestModernNetCore");
 
 Task("Package")
     .Description("Packages all versions of the framework")
