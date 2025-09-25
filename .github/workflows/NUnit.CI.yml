@@ -29,6 +29,7 @@ jobs:
         global-json-file: global.json
         dotnet-version: |
             8.0.x
+            6.0.x
         
     - name: 🛠️ Install dotnet tools
       run: dotnet tool restore
@@ -72,6 +73,7 @@ jobs:
         global-json-file: global.json
         dotnet-version: |
             8.0.x
+            6.0.x
 
     - name: 🛠️ Install F#
       run: sudo apt-get install fsharp
@@ -106,6 +108,7 @@ jobs:
         global-json-file: global.json
         dotnet-version: |
             8.0.x
+            6.0.x
 
     - name: 🛠️ Install dotnet tools
       run: dotnet tool restore --tool-manifest ./.config-macos/dotnet-tools.json
