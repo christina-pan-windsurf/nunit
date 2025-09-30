@@ -62,12 +62,18 @@ namespace NUnit.Framework.Internal.Execution
             NonParallelSTAShift.AddQueue(NonParallelSTAQueue);
 
             // Create workers and assign to shifts and queues
-            // TODO: Avoid creating all the workers till needed
-            for (int i = 1; i <= LevelOfParallelism; i++)
-            {
-                string name = $"NUnit.Fw.ParallelWorker#{i}";
-                ParallelShift.Assign(new TestWorker(ParallelQueue, name));
-            }
+            // Create parallel workers on-demand instead of all upfront
+            string initialWorkerName = "NUnit.Fw.ParallelWorker#1";
+            ParallelShift.Assign(new TestWorker(ParallelQueue, initialWorkerName));
+
+            ParallelShift.ConfigureOnDemandWorkerCreation(
+                () =>
+                {
+                    int nextId = ParallelShift.Workers.Count + 1;
+                    string name = $"NUnit.Fw.ParallelWorker#{nextId}";
+                    return new TestWorker(ParallelQueue, name);
+                },
+                LevelOfParallelism);
 
             ParallelShift.Assign(new TestWorker(ParallelSTAQueue, "NUnit.Fw.ParallelSTAWorker"));
 
