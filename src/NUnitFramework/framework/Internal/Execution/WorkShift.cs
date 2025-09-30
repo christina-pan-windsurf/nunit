@@ -1,5 +1,6 @@
 // Copyright (c) Charlie Poole, Rob Prouse and Contributors. MIT License - see LICENSE.txt
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -32,6 +33,9 @@ namespace NUnit.Framework.Internal.Execution
 
         private readonly object _syncRoot = new();
         private int _busyCount = 0;
+        private int _maxWorkers = int.MaxValue;
+        private Func<TestWorker>? _workerFactory;
+        private readonly object _workerCreationLock = new();
 
         /// <summary>
         /// Construct a WorkShift
@@ -121,6 +125,17 @@ namespace NUnit.Framework.Internal.Execution
             Workers.Add(worker);
         }
 
+        /// <summary>
+        /// Configure on-demand worker creation for this shift.
+        /// </summary>
+        /// <param name="workerFactory">Factory function to create new workers</param>
+        /// <param name="maxWorkers">Maximum number of workers to create</param>
+        public void ConfigureOnDemandWorkerCreation(Func<TestWorker> workerFactory, int maxWorkers)
+        {
+            _workerFactory = workerFactory;
+            _maxWorkers = maxWorkers;
+        }
+
         private bool _firstStart = true;
 
         /// <summary>
@@ -146,7 +161,11 @@ namespace NUnit.Framework.Internal.Execution
         {
             foreach (var worker in Workers)
             {
-                worker.Busy += (_, _) => Interlocked.Increment(ref _busyCount);
+                worker.Busy += (_, _) =>
+                {
+                    Interlocked.Increment(ref _busyCount);
+                    TryCreateWorker();
+                };
                 worker.Idle += (_, _) =>
                 {
                     // Quick check first using Interlocked.Decrement
@@ -208,6 +227,51 @@ namespace NUnit.Framework.Internal.Execution
 
             foreach (var w in Workers)
                 w.Cancel(force);
+        }
+
+        #endregion
+
+        #region On-Demand Worker Creation
+
+        private void TryCreateWorker()
+        {
+            if (_workerFactory is null || Workers.Count >= _maxWorkers)
+                return;
+
+            if (_busyCount >= Workers.Count && HasWork)
+            {
+                lock (_workerCreationLock)
+                {
+                    if (Workers.Count < _maxWorkers)
+                    {
+                        Log.Debug("{0} shift creating on-demand worker ({1}/{2})", Name, Workers.Count + 1, _maxWorkers);
+
+                        var worker = _workerFactory();
+                        Workers.Add(worker);
+
+                        worker.Busy += (_, _) =>
+                        {
+                            Interlocked.Increment(ref _busyCount);
+                            TryCreateWorker();
+                        };
+                        worker.Idle += (_, _) =>
+                        {
+                            if (Interlocked.Decrement(ref _busyCount) == 0 && !HasWork)
+                            {
+                                lock (_syncRoot)
+                                {
+                                    if (_busyCount == 0 && !HasWork)
+                                    {
+                                        EndShift();
+                                    }
+                                }
+                            }
+                        };
+
+                        worker.Start();
+                    }
+                }
+            }
         }
 
         #endregion

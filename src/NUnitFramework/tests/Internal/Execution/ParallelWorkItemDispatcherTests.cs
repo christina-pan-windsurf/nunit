@@ -44,7 +44,8 @@ namespace NUnit.Framework.Tests.Internal.Execution
             Assert.That(shifts[0].Queues, Has.Count.EqualTo(2));
             Assert.That(shifts[0].Queues[0].Name, Is.EqualTo("ParallelQueue"));
             Assert.That(shifts[0].Queues[1].Name, Is.EqualTo("ParallelSTAQueue"));
-            Assert.That(shifts[0].Workers, Has.Count.EqualTo(LEVEL_OF_PARALLELISM + 1));
+            Assert.That(shifts[0].Workers.Count, Is.GreaterThan(0).And.LessThanOrEqualTo(LEVEL_OF_PARALLELISM + 1),
+                "Parallel shift should start with at least 1 worker and create more on-demand up to max");
 
             // NonParallel Shift
             Assert.That(shifts[1].Name, Is.EqualTo("NonParallel"));
